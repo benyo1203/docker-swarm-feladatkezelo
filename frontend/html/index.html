@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Feladatkezelő – Docker Swarm demo</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+    h1 { font-size: 1.6rem; }
+    form { display: flex; gap: .5rem; margin-bottom: 1rem; }
+    input[type=text] { flex: 1; padding: .6rem; font-size: 1rem; }
+    button { padding: .6rem 1rem; font-size: 1rem; cursor: pointer; }
+    ul { list-style: none; padding: 0; }
+    li { display: flex; align-items: center; gap: .5rem; padding: .5rem; border-bottom: 1px solid #ddd; }
+    li.done span { text-decoration: line-through; color: #888; }
+    li span { flex: 1; }
+    small { color: #666; }
+    .info { background: #f3f6fa; padding: .6rem; border-radius: 6px; font-size: .9rem; }
+    .err { color: #b00; }
+  </style>
+</head>
+<body>
+  <h1>📝 Feladatkezelő</h1>
+  <form id="form">
+    <input id="title" type="text" placeholder="Új feladat..." maxlength="200" required>
+    <button type="submit">Hozzáadás</button>
+  </form>
+  <p id="msg" class="err"></p>
+  <ul id="list"></ul>
+  <p class="info">
+    Kiszolgáló backend replika: <b id="servedBy">-</b><br>
+    <small>Frissítsd az oldalt többször: a Swarm terheléselosztása miatt más-más replika válaszolhat.</small>
+  </p>
+
+<script>
+const list = document.getElementById('list');
+const msg = document.getElementById('msg');
+
+async function api(path, opts = {}) {
+  const res = await fetch('/api' + path, {
+    headers: { 'Content-Type': 'application/json' }, ...opts
+  });
+  if (!res.ok && res.status !== 204) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || ('HTTP ' + res.status));
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+async function load() {
+  try {
+    const data = await api('/tasks');
+    document.getElementById('servedBy').textContent = data.served_by;
+    list.innerHTML = '';
+    for (const t of data.tasks) {
+      const li = document.createElement('li');
+      if (t.done) li.className = 'done';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = t.done;
+      cb.onchange = () => api('/tasks/' + t.id, { method: 'PATCH' }).then(load);
+      const span = document.createElement('span');
+      span.textContent = t.title;                     // textContent -> nincs XSS
+      const date = document.createElement('small');
+      date.textContent = new Date(t.created_at).toLocaleString('hu-HU');
+      const del = document.createElement('button');
+      del.textContent = '🗑';
+      del.onclick = () => api('/tasks/' + t.id, { method: 'DELETE' }).then(load);
+      li.append(cb, span, date, del);
+      list.appendChild(li);
+    }
+    msg.textContent = '';
+  } catch (e) { msg.textContent = 'Hiba: ' + e.message; }
+}
+
+document.getElementById('form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const input = document.getElementById('title');
+  try {
+    await api('/tasks', { method: 'POST', body: JSON.stringify({ title: input.value }) });
+    input.value = '';
+    load();
+  } catch (e) { msg.textContent = 'Hiba: ' + e.message; }
+};
+
+load();
+</script>
+</body>
+</html>

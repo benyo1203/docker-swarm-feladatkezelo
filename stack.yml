@@ -1,0 +1,124 @@
+# Docker Swarm stack fájl – Feladatkezelő
+# Telepítés (manager node-on):
+#   export DOCKER_USER=<docker hub felhasználónév>
+#   docker stack deploy -c stack.yml projekt
+#
+# A "docker stack deploy" NEM buildel: a "build:" kulcsot figyelmen kívül hagyja,
+# ezért itt csak registryből húzható image hivatkozások szerepelnek.
+
+services:
+
+  # 1) FRONTEND – nginx: statikus felület + reverse proxy az API felé.
+  #    Ez az EGYETLEN publikált port (8080 -> 80).
+  frontend:
+    image: ${DOCKER_USER:?Allitsd be a DOCKER_USER valtozot}/feladatkezelo-frontend:${TAG:-1.0.0}
+    ports:
+      - target: 80
+        published: 8080
+        protocol: tcp
+        mode: ingress            # Swarm routing mesh + terheléselosztás
+    networks:
+      - frontend-net
+      - backend-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+  # 2) BACKEND – Flask REST API (állapotmentes, ezért több replika).
+  #    Nincs publikált portja: csak a frontend éri el név alapján (http://backend:5000).
+  backend:
+    image: ${DOCKER_USER:?Allitsd be a DOCKER_USER valtozot}/feladatkezelo-backend:${TAG:-1.0.0}
+    environment:
+      DB_HOST: db                # a db service DNS neve
+      DB_NAME: tasks
+      DB_USER: tasks
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    networks:
+      - backend-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:5000/api/health', timeout=2).status==200 else 1)"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 5
+        window: 60s
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+
+  # 3) ADATBÁZIS – PostgreSQL, tartós named volume-mal.
+  #    Állapottartó, ezért 1 replika, és a managerre rögzítjük, hogy a
+  #    volume mindig ugyanazon a node-on legyen.
+  db:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: tasks
+      POSTGRES_USER: tasks
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password   # jelszó secretből
+    secrets:
+      - db_password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks:
+      - backend-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tasks -d tasks"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+
+networks:
+  frontend-net:
+    driver: overlay
+  backend-net:
+    driver: overlay
+    internal: true               # nincs kijárat a külvilág felé, kívülről sem érhető el
+
+volumes:
+  db-data:                       # Swarmban a neve: projekt_db-data
+
+secrets:
+  db_password:
+    external: true               # előre létrehozva: docker secret create db_password -
