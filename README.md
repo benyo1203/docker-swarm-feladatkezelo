@@ -127,7 +127,7 @@ cloudflared tunnel --url http://localhost:8080
 ```
 
 A kiírt `https://<valami>.trycloudflare.com` címet mobilinternetről is meg kell nyitni.
-Nyilvános URL (bemutató idején): <https://innovative-portsmouth-developers-primary.trycloudflare.com>
+Nyilvános URL (bemutató idején): <https://witnesses-injuries-centuries-liz.trycloudflare.com>
 
 > A Quick Tunnel címe minden indításkor új, ezért a bemutató előtt ezt a sort frissíteni kell.
 
