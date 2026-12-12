@@ -123,7 +123,7 @@ Az alkalmazás: <http://localhost:8080>
 ## Nyilvános elérés (Cloudflare Quick Tunnel)
 
 ```bash
-cloudflared tunnel --url http://localhost:8080
+~/cloudflared tunnel --url http://localhost:8080
 ```
 
 A kiírt `https://<valami>.trycloudflare.com` címet mobilinternetről is meg kell nyitni.
